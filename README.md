@@ -10,9 +10,10 @@ target\release\leaguevoice-overlay.exe
 ```
 
 - O app fica no **ícone da bandeja** (perto do relógio). Cores: cinza = aguardando o cliente, azul = cliente conectado, verde = em partida, laranja = modo de teste.
-- Botão direito no ícone: **Ajustes**, **Editar posição** (arrastar o bloco; Enter/Esc conclui), **Testar overlay**, **Iniciar com o Windows**, **Sair**. Clique duplo abre os ajustes.
+- Botão direito no ícone: **Ajustes**, **Editar posição** (arrastar o bloco; Enter/Esc conclui; atalho global **Ctrl+Shift+O**), **Testar overlay**, **Iniciar com o Windows**, **Sair**. Clique duplo abre os ajustes.
 - Ajustes: lado (esquerda/direita), altura (topo/centro/base), tamanho, opacidade, tempo que o cartão fica depois da fala, nick ou campeão, "só quem fala" ou "todos os aliados", mostrar você mesmo.
 - Config salva em `%APPDATA%\leaguevoice-overlay\config.json`; ícones em cache em `%LOCALAPPDATA%\leaguevoice-overlay\cache`.
+- Nicks em coreano, japonês, chinês e tailandês usam as fontes do Windows, carregadas só quando aparecem.
 - O jogo precisa estar em **Sem bordas** ou **Janela**. Em tela cheia exclusiva nenhum overlay externo aparece; o app avisa quando detecta isso no `game.cfg`.
 
 Flags de desenvolvimento: `--test` (dados simulados), `--settings` (abre os ajustes ao iniciar).

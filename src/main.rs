@@ -3,6 +3,7 @@
 
 mod app;
 mod config;
+mod fonts;
 mod game;
 mod icons;
 mod tray;
@@ -15,6 +16,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tray_icon::menu::MenuEvent;
 use tray_icon::TrayIconEvent;
 
@@ -67,6 +70,21 @@ fn main() -> eframe::Result {
                 }));
             }
 
+            // Atalho global Ctrl+Shift+O: liga/desliga a edição de posição.
+            let hotkeys = GlobalHotKeyManager::new().ok();
+            let edit_key = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyO);
+            let hotkey_ok = hotkeys.as_ref().is_some_and(|m| m.register(edit_key).is_ok());
+            {
+                let (tx, ctx) = (tx.clone(), ctx.clone());
+                let id = edit_key.id();
+                GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+                    if e.id == id && e.state == HotKeyState::Pressed {
+                        let _ = tx.send(UiEvent::ToggleEdit);
+                        ctx.request_repaint();
+                    }
+                }));
+            }
+
             {
                 let ctx = ctx.clone();
                 game::spawn_watcher(game.clone(), move || ctx.request_repaint());
@@ -76,7 +94,7 @@ fn main() -> eframe::Result {
                 voice::spawn_watcher(game.clone(), voice_state.clone(), move || ctx.request_repaint());
             }
 
-            Ok(Box::new(App::new(&ctx, hwnd, game, voice_state, rx)))
+            Ok(Box::new(App::new(&ctx, hwnd, game, voice_state, rx, hotkeys, hotkey_ok)))
         }),
     )
 }

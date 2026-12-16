@@ -64,7 +64,7 @@ fn status_look(status: ClientStatus, test: bool) -> ([u8; 3], &'static str) {
 impl Tray {
     pub fn new(autostart_on: bool) -> Self {
         let settings = MenuItem::new("Ajustes", true, None);
-        let edit = MenuItem::new("Editar posição", true, None);
+        let edit = MenuItem::new("Editar posição (Ctrl+Shift+O)", true, None);
         let test = CheckMenuItem::new("Testar overlay", true, false, None);
         let autostart = CheckMenuItem::new("Iniciar com o Windows", true, autostart_on, None);
         let quit = MenuItem::new("Sair", true, None);

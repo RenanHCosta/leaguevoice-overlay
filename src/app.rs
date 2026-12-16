@@ -10,12 +10,16 @@ use tray_icon::menu::MenuEvent;
 
 use crate::config::{autostart, Config, DisplayMode, HAnchor, NameMode, VAnchor};
 use crate::game::{ClientStatus, GameState, Player};
+use crate::fonts::Fonts;
 use crate::icons::Icons;
 use crate::tray::{Tray, TrayAction};
 use crate::voice::VoiceState;
 use crate::win::{self, Hwnd};
 
+/// Distância da borda vertical da tela.
 const MARGIN: f32 = 16.0;
+/// Distância da borda lateral: livra o botão que o jogo põe na borda esquerda.
+const SIDE_MARGIN: f32 = 44.0;
 const GREEN: Color32 = Color32::from_rgb(70, 210, 120);
 
 /// Uma linha do overlay.
@@ -24,6 +28,8 @@ struct Entry {
     key: String,
     player: Player,
     speaking: bool,
+    /// Silenciado no voice.
+    muted: bool,
 }
 
 /// Histórico de fala por jogador, para o atraso de saída e ordem estável.
@@ -35,16 +41,21 @@ struct Track {
 pub enum UiEvent {
     Menu(MenuEvent),
     OpenSettings,
+    ToggleEdit,
 }
 
 pub struct App {
     hwnd: Option<Hwnd>,
+    /// Precisa ficar vivo para o atalho continuar registrado.
+    _hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
+    hotkey_ok: bool,
     config: Config,
     game: Arc<Mutex<GameState>>,
     voice: Arc<Mutex<VoiceState>>,
     events: Receiver<UiEvent>,
     tray: Tray,
     icons: Icons,
+    fonts: Fonts,
     tracks: HashMap<String, Track>,
     test_mode: bool,
     edit_mode: bool,
@@ -63,6 +74,8 @@ impl App {
         game: Arc<Mutex<GameState>>,
         voice: Arc<Mutex<VoiceState>>,
         events: Receiver<UiEvent>,
+        hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
+        hotkey_ok: bool,
     ) -> Self {
         let mut config = Config::load();
         let autostart_on = autostart::is_enabled();
@@ -76,12 +89,15 @@ impl App {
         }
         Self {
             hwnd,
+            _hotkeys: hotkeys,
+            hotkey_ok,
             config,
             game,
             voice,
             events,
             tray: Tray::new(autostart_on),
             icons: Icons::new(ctx.clone()),
+            fonts: Fonts::default(),
             tracks: HashMap::new(),
             // Flags de desenvolvimento: --test (dados simulados), --settings (abre ajustes).
             test_mode: std::env::args().any(|a| a == "--test"),
@@ -99,6 +115,11 @@ impl App {
         while let Ok(ev) = self.events.try_recv() {
             let action = match ev {
                 UiEvent::OpenSettings => Some(TrayAction::Settings),
+                UiEvent::ToggleEdit if self.edit_mode => {
+                    self.set_edit_mode(ctx, false);
+                    None
+                }
+                UiEvent::ToggleEdit => Some(TrayAction::EditPosition),
                 UiEvent::Menu(m) => self.tray.action(&m),
             };
             match action {
@@ -159,7 +180,7 @@ impl App {
         let mut entries: Vec<Entry> = game
             .allies
             .iter()
-            .map(|p| Entry { key: p.key(), player: p.clone(), speaking: false })
+            .map(|p| Entry { key: p.key(), player: p.clone(), speaking: false, muted: false })
             .collect();
 
         for part in &voice.participants {
@@ -173,7 +194,10 @@ impl App {
                     })
             });
             match found {
-                Some(e) => e.speaking |= part.speaking && !part.muted,
+                Some(e) => {
+                    e.speaking |= part.speaking && !part.muted;
+                    e.muted |= part.muted;
+                }
                 // Participante sem correspondência na partida: mostra o que tivermos.
                 None if part.speaking => {
                     let riot_id = riot_id.unwrap_or_default();
@@ -188,6 +212,7 @@ impl App {
                             is_self: false,
                         },
                         speaking: true,
+                        muted: false,
                     });
                 }
                 None => {}
@@ -271,8 +296,8 @@ impl App {
         let s = self.config.scale;
         let size = Vec2::new(card_width(s), n as f32 * card_height(s) + n.saturating_sub(1) as f32 * gap(s));
         let x = match self.config.h_anchor {
-            HAnchor::Left => screen.left() + MARGIN,
-            HAnchor::Right => screen.right() - MARGIN - size.x,
+            HAnchor::Left => screen.left() + SIDE_MARGIN,
+            HAnchor::Right => screen.right() - SIDE_MARGIN - size.x,
         };
         let y = match self.config.v_anchor {
             VAnchor::Top => screen.top() + MARGIN,
@@ -323,6 +348,7 @@ impl App {
 
         // Nome com contorno, legível sobre qualquer fundo.
         let name = self.display_name(&entry.player);
+        self.fonts.ensure(ui.ctx(), &name);
         let font = FontId::proportional(17.0 * s);
         let text_pos = Pos2::new(center.x + r + 10.0 * s, rect.center().y);
         let bars_w = 22.0 * s;
@@ -343,6 +369,13 @@ impl App {
                 let bar = Rect::from_center_size(Pos2::new(x + 2.0 * s, rect.center().y), Vec2::new(4.0 * s, h));
                 painter.rect_filled(bar, CornerRadius::same((2.0 * s) as u8), fade(GREEN));
             }
+        } else if entry.muted {
+            // Ícone de mudo: círculo vermelho cortado.
+            let c = Pos2::new(rect.right() - bars_w / 2.0 - 8.0 * s, rect.center().y);
+            let red = fade(Color32::from_rgb(230, 70, 70));
+            painter.circle_stroke(c, 8.0 * s, Stroke::new(2.0 * s, red));
+            let d = Vec2::splat(5.6 * s);
+            painter.line_segment([c - d, c + d], Stroke::new(2.0 * s, red));
         }
     }
 
@@ -434,6 +467,7 @@ impl App {
         let fullscreen = self.game.lock().unwrap().exclusive_fullscreen();
         let voice_connected = self.voice.lock().unwrap().connected;
         let focus = std::mem::take(&mut self.settings_focus);
+        let hotkey_ok = self.hotkey_ok;
 
         ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("settings"), builder, |ui, _| {
             if focus {
@@ -482,6 +516,11 @@ impl App {
                     if ui.button("Zerar deslocamento").clicked() {
                         c.offset = [0.0, 0.0];
                     }
+                });
+                ui.label(if hotkey_ok {
+                    "Atalho para arrastar durante o jogo: Ctrl+Shift+O"
+                } else {
+                    "Atalho Ctrl+Shift+O indisponível (outro programa já usa)."
                 });
                 ui.separator();
 
@@ -596,7 +635,7 @@ fn test_entries(t: f64, all_speaking: bool) -> Vec<Entry> {
         ("Kiwi", "Ahri", "Ahri", false),
         ("Demacia Forever", "Garen", "Garen", false),
         ("pew pew", "Jinx", "Jinx", true),
-        ("Sol Nascente", "Leona", "Leona", false),
+        ("태양의소녀", "Leona", "Leona", false), // testa fonte coreana
         ("", "Lee Sin", "LeeSin", false), // nick oculto: mostra o campeão
     ];
     fake.iter()
@@ -615,7 +654,9 @@ fn test_entries(t: f64, all_speaking: bool) -> Vec<Entry> {
                     team: "ORDER".into(),
                     is_self: *me,
                 },
-                speaking: all_speaking || h < 2,
+                speaking: all_speaking || (h < 2 && i != 1),
+                // Garen aparece silenciado no teste, para mostrar o ícone.
+                muted: i == 1 && !all_speaking,
             }
         })
         .collect()
