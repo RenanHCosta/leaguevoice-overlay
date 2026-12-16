@@ -1,0 +1,5 @@
+/target
+# Capturas do lcu-spy: contêm dados da conta (amigos, puuid, tokens de sessão).
+/spy-output
+*.log
+/dist
