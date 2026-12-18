@@ -51,9 +51,11 @@ jobs:
       - name: Checksums
         shell: pwsh
         run: |
-          Get-ChildItem dist -File | ForEach-Object {
+          # Calcula tudo antes de gravar: o arquivo de saída fica na mesma pasta.
+          $lines = @(Get-ChildItem dist -File | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Out-File dist\SHA256SUMS.txt -Encoding ascii
+          })
+          $lines | Out-File dist\SHA256SUMS.txt -Encoding ascii
 
       - name: Publish release
         shell: pwsh
