@@ -40,3 +40,19 @@ pub fn set_click_through(hwnd: Hwnd, on: bool) {
         }
     }
 }
+
+/// Nome do mutex que impede duas cópias abertas (o instalador usa o mesmo
+/// nome para pedir que o app seja fechado antes de atualizar).
+pub const INSTANCE_MUTEX: &str = "LeagueVoiceOverlay.SingleInstance";
+
+/// `false` se outra cópia do app já está rodando. O mutex fica aberto até o
+/// processo terminar.
+pub fn acquire_single_instance() -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = INSTANCE_MUTEX.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        !(h.is_null() || GetLastError() == ERROR_ALREADY_EXISTS)
+    }
+}

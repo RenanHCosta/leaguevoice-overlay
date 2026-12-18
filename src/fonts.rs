@@ -59,13 +59,19 @@ impl Fonts {
             if !self.loaded.insert(s) {
                 continue;
             }
-            let Some(bytes) = candidates(s).iter().find_map(|f| std::fs::read(fonts_dir.join(f)).ok()) else {
+            let Some(bytes) = candidates(s)
+                .iter()
+                .find_map(|f| std::fs::read(fonts_dir.join(f)).ok())
+            else {
                 continue;
             };
             ctx.add_font(FontInsert::new(
                 &format!("system-{s:?}"),
                 FontData::from_owned(bytes),
-                vec![InsertFontFamily { family: FontFamily::Proportional, priority: FontPriority::Lowest }],
+                vec![InsertFontFamily {
+                    family: FontFamily::Proportional,
+                    priority: FontPriority::Lowest,
+                }],
             ));
             ctx.request_repaint();
         }

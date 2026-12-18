@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use leaguevoice_overlay::lcu::{self, Credentials};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const KEYWORDS: &[&str] = &[
     "voice", "vivox", "speak", "talk", "audio", "mic", "comms", "rtc", "energy", "mute",
@@ -114,7 +114,10 @@ fn snapshot(creds: &Credentials, paths: &[String], file: &Path) {
         let r = creds.get(p).unwrap_or_else(|e| json!({ "error": e }));
         out.insert(p.clone(), r);
     }
-    let _ = fs::write(file, serde_json::to_string_pretty(&Value::Object(out)).unwrap());
+    let _ = fs::write(
+        file,
+        serde_json::to_string_pretty(&Value::Object(out)).unwrap(),
+    );
 }
 
 fn watch_events(creds: Credentials, shared: Arc<Shared>) {
@@ -133,8 +136,15 @@ fn watch_events(creds: Credentials, shared: Arc<Shared>) {
                         }
                     };
                     let Ok(text) = msg.to_text() else { continue };
-                    let Some(ev) = lcu::parse_event(text) else { continue };
-                    *shared.counts.lock().unwrap().entry(format!("{label} {}", ev.uri)).or_default() += 1;
+                    let Some(ev) = lcu::parse_event(text) else {
+                        continue;
+                    };
+                    *shared
+                        .counts
+                        .lock()
+                        .unwrap()
+                        .entry(format!("{label} {}", ev.uri))
+                        .or_default() += 1;
                     shared.write(json!({
                         "t": now_ms(), "src": label, "uri": ev.uri,
                         "type": ev.event_type, "data": ev.data,
@@ -187,7 +197,10 @@ fn watch_live_game(dir: PathBuf, shared: Arc<Shared>) {
                                         "{} | {} | {}",
                                         p["team"].as_str().unwrap_or("?"),
                                         p["championName"].as_str().unwrap_or("?"),
-                                        p["riotId"].as_str().or(p["summonerName"].as_str()).unwrap_or("?")
+                                        p["riotId"]
+                                            .as_str()
+                                            .or(p["summonerName"].as_str())
+                                            .unwrap_or("?")
                                     )
                                 })
                                 .collect()
@@ -197,9 +210,14 @@ fn watch_live_game(dir: PathBuf, shared: Arc<Shared>) {
                     for p in players {
                         println!("     {p}");
                     }
-                    shared.write(json!({ "t": now_ms(), "src": "live", "note": "partida detectada" }));
+                    shared.write(
+                        json!({ "t": now_ms(), "src": "live", "note": "partida detectada" }),
+                    );
                 }
-                let _ = fs::write(dir.join("allgamedata.json"), serde_json::to_string_pretty(&v).unwrap());
+                let _ = fs::write(
+                    dir.join("allgamedata.json"),
+                    serde_json::to_string_pretty(&v).unwrap(),
+                );
             }
             Err(_) if seen => {
                 seen = false;
@@ -233,7 +251,11 @@ fn main() {
     println!(
         "  [lcu] porta {} (instalação: {})",
         league.port,
-        league.install_dir.as_ref().map(|d| d.display().to_string()).unwrap_or("?".into())
+        league
+            .install_dir
+            .as_ref()
+            .map(|d| d.display().to_string())
+            .unwrap_or("?".into())
     );
     if let Some(d) = &league.install_dir {
         if let Ok(cfg) = fs::read_to_string(d.join(r"Config\game.cfg")) {
@@ -257,7 +279,11 @@ fn main() {
         targets.push((r.clone(), paths));
     }
     for (c, paths) in &targets {
-        snapshot(c, paths, &dir.join(format!("{}-voice-snapshot-0.json", c.kind.label())));
+        snapshot(
+            c,
+            paths,
+            &dir.join(format!("{}-voice-snapshot-0.json", c.kind.label())),
+        );
     }
 
     for (c, _) in &targets {
@@ -270,13 +296,15 @@ fn main() {
     }
     {
         let (d, s) = (dir.clone(), shared.clone());
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(5));
-            let counts = s.counts.lock().unwrap().clone();
-            let mut lines: Vec<_> = counts.into_iter().collect();
-            lines.sort_by(|a, b| b.1.cmp(&a.1));
-            let text: Vec<String> = lines.iter().map(|(u, n)| format!("{n:>7}  {u}")).collect();
-            let _ = fs::write(d.join("uri-counts.txt"), text.join("\n"));
+        thread::spawn(move || {
+            loop {
+                thread::sleep(Duration::from_secs(5));
+                let counts = s.counts.lock().unwrap().clone();
+                let mut lines: Vec<_> = counts.into_iter().collect();
+                lines.sort_by(|a, b| b.1.cmp(&a.1));
+                let text: Vec<String> = lines.iter().map(|(u, n)| format!("{n:>7}  {u}")).collect();
+                let _ = fs::write(d.join("uri-counts.txt"), text.join("\n"));
+            }
         });
     }
 

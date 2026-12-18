@@ -76,8 +76,11 @@ pub fn http_client() -> reqwest::blocking::Client {
 
 fn arg_value(args: &[String], key: &str) -> Option<String> {
     let prefix = format!("--{key}=");
-    args.iter()
-        .find_map(|a| a.trim_matches('"').strip_prefix(&prefix).map(|v| v.to_string()))
+    args.iter().find_map(|a| {
+        a.trim_matches('"')
+            .strip_prefix(&prefix)
+            .map(|v| v.to_string())
+    })
 }
 
 fn parse_lockfile(path: &PathBuf, kind: ClientKind) -> Option<Credentials> {
@@ -116,7 +119,12 @@ pub fn discover_league(sys: &mut System) -> Option<Credentials> {
         .collect();
     let install_dir = arg_value(&args, "install-directory")
         .map(PathBuf::from)
-        .or_else(|| proc_.exe().and_then(|e| e.parent()).map(|p| p.to_path_buf()));
+        .or_else(|| {
+            proc_
+                .exe()
+                .and_then(|e| e.parent())
+                .map(|p| p.to_path_buf())
+        });
 
     if let (Some(port), Some(token)) = (
         arg_value(&args, "app-port").and_then(|p| p.parse().ok()),
@@ -175,8 +183,11 @@ pub fn connect_topics(creds: &Credentials, topics: &[String]) -> Result<Socket, 
             .map_err(|e| e.to_string())?;
     // WAMP 1.0: [5, tópico] = subscribe
     for t in topics {
-        ws.send(Message::text(format!("[5, {}]", serde_json::Value::from(t.as_str()))))
-            .map_err(|e| e.to_string())?;
+        ws.send(Message::text(format!(
+            "[5, {}]",
+            serde_json::Value::from(t.as_str())
+        )))
+        .map_err(|e| e.to_string())?;
     }
     Ok(ws)
 }
@@ -204,6 +215,9 @@ pub fn parse_event(text: &str) -> Option<ApiEvent> {
             .and_then(|e| e.as_str())
             .unwrap_or("")
             .to_string(),
-        data: payload.get("data").cloned().unwrap_or(serde_json::Value::Null),
+        data: payload
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
     })
 }

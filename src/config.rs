@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Language;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HAnchor {
     Left,
@@ -44,6 +46,7 @@ pub struct Config {
     pub show_self: bool,
     /// Quanto tempo o cartão fica depois que a pessoa para de falar.
     pub hold_ms: u64,
+    pub language: Language,
     pub first_run_done: bool,
 }
 
@@ -59,6 +62,7 @@ impl Default for Config {
             display_mode: DisplayMode::SpeakingOnly,
             show_self: true,
             hold_ms: 1500,
+            language: Language::Auto,
             first_run_done: false,
         }
     }

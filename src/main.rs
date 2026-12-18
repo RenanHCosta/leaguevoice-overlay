@@ -5,6 +5,7 @@ mod app;
 mod config;
 mod fonts;
 mod game;
+mod i18n;
 mod icons;
 mod tray;
 mod voice;
@@ -18,12 +19,20 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use tray_icon::menu::MenuEvent;
 use tray_icon::TrayIconEvent;
+use tray_icon::menu::MenuEvent;
 
 use app::{App, UiEvent};
 
 fn main() -> eframe::Result {
+    i18n::set_language(config::Config::load().language);
+    if !win::acquire_single_instance() {
+        let _ = notify_rust::Notification::new()
+            .summary("League Voice Overlay")
+            .body(i18n::t().first_run)
+            .show();
+        return Ok(());
+    }
     let game = Arc::new(Mutex::new(game::GameState::default()));
     let voice_state = Arc::new(Mutex::new(voice::VoiceState::default()));
 
@@ -73,7 +82,9 @@ fn main() -> eframe::Result {
             // Atalho global Ctrl+Shift+O: liga/desliga a edição de posição.
             let hotkeys = GlobalHotKeyManager::new().ok();
             let edit_key = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyO);
-            let hotkey_ok = hotkeys.as_ref().is_some_and(|m| m.register(edit_key).is_ok());
+            let hotkey_ok = hotkeys
+                .as_ref()
+                .is_some_and(|m| m.register(edit_key).is_ok());
             {
                 let (tx, ctx) = (tx.clone(), ctx.clone());
                 let id = edit_key.id();
@@ -91,10 +102,20 @@ fn main() -> eframe::Result {
             }
             {
                 let ctx = ctx.clone();
-                voice::spawn_watcher(game.clone(), voice_state.clone(), move || ctx.request_repaint());
+                voice::spawn_watcher(game.clone(), voice_state.clone(), move || {
+                    ctx.request_repaint()
+                });
             }
 
-            Ok(Box::new(App::new(&ctx, hwnd, game, voice_state, rx, hotkeys, hotkey_ok)))
+            Ok(Box::new(App::new(
+                &ctx,
+                hwnd,
+                game,
+                voice_state,
+                rx,
+                hotkeys,
+                hotkey_ok,
+            )))
         }),
     )
 }

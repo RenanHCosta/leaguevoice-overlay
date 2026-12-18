@@ -1,0 +1,20 @@
+League Voice Overlay
+
+EN
+Shows who is talking in League of Legends Team Voice, with the champion icon
+and Riot ID, in a click-through overlay. It only reads the League client's
+local API. It does not read game memory, inject into the game or simulate
+input. The game must be in Borderless or Windowed mode.
+
+PT-BR
+Mostra quem está falando no voice do time do League of Legends, com o ícone
+do campeão e o Riot ID, num overlay que deixa os cliques passarem. Só lê a API
+local do cliente do LoL. Não lê a memória do jogo, não injeta nada no jogo e
+não simula teclas. O jogo precisa estar em Sem bordas ou Janela.
+
+---
+
+League Voice Overlay isn't endorsed by Riot Games and doesn't reflect the views
+or opinions of Riot Games or anyone officially involved in producing or managing
+Riot Games properties. Riot Games, and all associated properties are trademarks
+or registered trademarks of Riot Games, Inc.

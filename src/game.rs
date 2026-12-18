@@ -133,10 +133,7 @@ fn read_window_mode(creds: &Credentials) -> Option<u8> {
 
 /// Inicia a thread que acompanha o cliente e a partida.
 /// `on_change` é chamado quando o estado muda (para repintar a UI).
-pub fn spawn_watcher(
-    state: Arc<Mutex<GameState>>,
-    on_change: impl Fn() + Send + 'static,
-) {
+pub fn spawn_watcher(state: Arc<Mutex<GameState>>, on_change: impl Fn() + Send + 'static) {
     thread::spawn(move || {
         let mut sys = match sysinfo::System::new() {
             Ok(s) => s,

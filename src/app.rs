@@ -8,9 +8,10 @@ use eframe::egui::{
 };
 use tray_icon::menu::MenuEvent;
 
-use crate::config::{autostart, Config, DisplayMode, HAnchor, NameMode, VAnchor};
-use crate::game::{ClientStatus, GameState, Player};
+use crate::config::{Config, DisplayMode, HAnchor, NameMode, VAnchor, autostart};
 use crate::fonts::Fonts;
+use crate::game::{ClientStatus, GameState, Player};
+use crate::i18n::{self, Language, t};
 use crate::icons::Icons;
 use crate::tray::{Tray, TrayAction};
 use crate::voice::VoiceState;
@@ -80,10 +81,7 @@ impl App {
         let mut config = Config::load();
         let autostart_on = autostart::is_enabled();
         if !config.first_run_done {
-            notify(
-                "O League Voice Overlay está rodando na bandeja do Windows (perto do relógio). \
-                 Clique com o botão direito no ícone para ajustes.",
-            );
+            notify(t().first_run);
             config.first_run_done = true;
             config.save();
         }
@@ -169,7 +167,9 @@ impl App {
 
     /// Jogadores com estado de fala, vindos do voice real ou do modo de teste.
     fn current_entries(&self, now: f64) -> Vec<Entry> {
-        if self.test_mode || (self.edit_mode && self.game.lock().unwrap().status != ClientStatus::InGame) {
+        if self.test_mode
+            || (self.edit_mode && self.game.lock().unwrap().status != ClientStatus::InGame)
+        {
             return test_entries(now, self.edit_mode);
         }
         let game = self.game.lock().unwrap();
@@ -180,33 +180,39 @@ impl App {
         let mut entries: Vec<Entry> = game
             .allies
             .iter()
-            .map(|p| Entry { key: p.key(), player: p.clone(), speaking: false, muted: false })
+            .map(|p| Entry {
+                key: p.key(),
+                player: p.clone(),
+                speaking: false,
+                muted: false,
+            })
             .collect();
 
+        // Ligação participante → jogador só pelo campeão: nunca buscamos o nick
+        // pelo puuid, para não revelar nomes que o jogo esconde.
         for part in &voice.participants {
-            let roster = voice.roster.get(&part.puuid);
-            let champ = roster.and_then(|r| self.icons.champion_id(r.champion_id));
-            let riot_id = roster.and_then(|r| r.riot_id.clone());
+            let champ = voice
+                .roster
+                .get(&part.puuid)
+                .and_then(|r| self.icons.champion_id(r.champion_id));
             let found = entries.iter_mut().find(|e| {
-                champ.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&e.player.champion_key))
-                    || riot_id.as_deref().is_some_and(|id| {
-                        !e.player.riot_id.is_empty() && id.eq_ignore_ascii_case(&e.player.riot_id)
-                    })
+                champ
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(&e.player.champion_key))
             });
             match found {
                 Some(e) => {
                     e.speaking |= part.speaking && !part.muted;
                     e.muted |= part.muted;
                 }
-                // Participante sem correspondência na partida: mostra o que tivermos.
+                // Participante sem correspondência na partida: mostra só o campeão.
                 None if part.speaking => {
-                    let riot_id = riot_id.unwrap_or_default();
                     entries.push(Entry {
                         key: format!("puuid:{}", part.puuid),
                         player: Player {
-                            game_name: riot_id.split('#').next().unwrap_or("").to_string(),
-                            riot_id,
-                            champion_name: champ.clone().unwrap_or_else(|| "Aliado".into()),
+                            game_name: String::new(),
+                            riot_id: String::new(),
+                            champion_name: champ.clone().unwrap_or_else(|| t().ally.into()),
                             champion_key: champ.unwrap_or_default(),
                             team: String::new(),
                             is_self: false,
@@ -225,7 +231,7 @@ impl App {
         match self.config.name_mode {
             NameMode::Nick if !p.game_name.trim().is_empty() => p.game_name.clone(),
             _ if !p.champion_name.is_empty() => p.champion_name.clone(),
-            _ => "Aliado".into(),
+            _ => t().ally.into(),
         }
     }
 
@@ -241,14 +247,18 @@ impl App {
 
         for e in &entries {
             if e.speaking {
-                let t = self.tracks.entry(e.key.clone()).or_insert(Track { since: now, last_speaking: now });
+                let t = self.tracks.entry(e.key.clone()).or_insert(Track {
+                    since: now,
+                    last_speaking: now,
+                });
                 if now.duration_since(t.last_speaking) > hold {
                     t.since = now; // novo episódio de fala: vai para o fim da fila
                 }
                 t.last_speaking = now;
             }
         }
-        self.tracks.retain(|_, t| now.duration_since(t.last_speaking) < hold + Duration::from_secs(5));
+        self.tracks
+            .retain(|_, t| now.duration_since(t.last_speaking) < hold + Duration::from_secs(5));
 
         let alpha_for = |e: &Entry, tracks: &HashMap<String, Track>| -> f32 {
             if e.speaking {
@@ -294,7 +304,10 @@ impl App {
 
     fn block_rect(&self, screen: Rect, n: usize) -> Rect {
         let s = self.config.scale;
-        let size = Vec2::new(card_width(s), n as f32 * card_height(s) + n.saturating_sub(1) as f32 * gap(s));
+        let size = Vec2::new(
+            card_width(s),
+            n as f32 * card_height(s) + n.saturating_sub(1) as f32 * gap(s),
+        );
         let x = match self.config.h_anchor {
             HAnchor::Left => screen.left() + SIDE_MARGIN,
             HAnchor::Right => screen.right() - SIDE_MARGIN - size.x,
@@ -314,15 +327,26 @@ impl App {
         } else {
             1.0
         };
-        let a = (self.config.opacity * dim * if self.config.display_mode == DisplayMode::AllAllies { 1.0 } else { alpha })
-            .clamp(0.0, 1.0);
+        let a = (self.config.opacity
+            * dim
+            * if self.config.display_mode == DisplayMode::AllAllies {
+                1.0
+            } else {
+                alpha
+            })
+        .clamp(0.0, 1.0);
         let fade = |c: Color32| c.gamma_multiply(a);
         let painter = ui.painter();
         let radius = CornerRadius::same((rect.height() / 2.0) as u8);
 
         painter.rect_filled(rect, radius, fade(Color32::from_black_alpha(170)));
         if entry.speaking {
-            painter.rect_stroke(rect, radius, Stroke::new(2.0 * s, fade(GREEN)), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(2.0 * s, fade(GREEN)),
+                egui::StrokeKind::Inside,
+            );
         }
 
         // Ícone redondo do campeão.
@@ -339,7 +363,13 @@ impl App {
             None => {
                 painter.circle_filled(center, r, fade(Color32::from_gray(70)));
                 let initial: String = entry.player.champion_name.chars().take(1).collect();
-                painter.text(center, Align2::CENTER_CENTER, initial, FontId::proportional(18.0 * s), fade(Color32::WHITE));
+                painter.text(
+                    center,
+                    Align2::CENTER_CENTER,
+                    initial,
+                    FontId::proportional(18.0 * s),
+                    fade(Color32::WHITE),
+                );
             }
         }
         if entry.speaking {
@@ -354,10 +384,27 @@ impl App {
         let bars_w = 22.0 * s;
         let max_w = rect.right() - bars_w - 10.0 * s - text_pos.x;
         let name = truncate_to_width(ui, &name, &font, max_w);
-        for d in [Vec2::new(-1.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, -1.0), Vec2::new(0.0, 1.0)] {
-            painter.text(text_pos + d * s, Align2::LEFT_CENTER, &name, font.clone(), fade(Color32::BLACK));
+        for d in [
+            Vec2::new(-1.0, 0.0),
+            Vec2::new(1.0, 0.0),
+            Vec2::new(0.0, -1.0),
+            Vec2::new(0.0, 1.0),
+        ] {
+            painter.text(
+                text_pos + d * s,
+                Align2::LEFT_CENTER,
+                &name,
+                font.clone(),
+                fade(Color32::BLACK),
+            );
         }
-        painter.text(text_pos, Align2::LEFT_CENTER, &name, font, fade(Color32::WHITE));
+        painter.text(
+            text_pos,
+            Align2::LEFT_CENTER,
+            &name,
+            font,
+            fade(Color32::WHITE),
+        );
 
         // Indicador de fala: três barras animadas.
         if entry.speaking {
@@ -366,7 +413,10 @@ impl App {
                 let phase = t * 9.0 + i as f64 * 1.7;
                 let h = (6.0 + 10.0 * (0.5 + 0.5 * phase.sin()) as f32) * s;
                 let x = base_x + i as f32 * 7.0 * s;
-                let bar = Rect::from_center_size(Pos2::new(x + 2.0 * s, rect.center().y), Vec2::new(4.0 * s, h));
+                let bar = Rect::from_center_size(
+                    Pos2::new(x + 2.0 * s, rect.center().y),
+                    Vec2::new(4.0 * s, h),
+                );
                 painter.rect_filled(bar, CornerRadius::same((2.0 * s) as u8), fade(GREEN));
             }
         } else if entry.muted {
@@ -387,20 +437,32 @@ impl App {
         let screen = ctx.content_rect();
 
         if self.edit_mode {
-            ui.painter().rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(90));
+            ui.painter()
+                .rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(90));
         }
 
-        let n = if self.edit_mode { list.len().max(3) } else { list.len() };
+        let n = if self.edit_mode {
+            list.len().max(3)
+        } else {
+            list.len()
+        };
         if n > 0 {
             let block = self.block_rect(screen, n);
             let s = self.config.scale;
             for (i, (entry, alpha)) in list.iter().enumerate() {
                 let top = block.top() + i as f32 * (card_height(s) + gap(s));
-                let rect = Rect::from_min_size(Pos2::new(block.left(), top), Vec2::new(card_width(s), card_height(s)));
+                let rect = Rect::from_min_size(
+                    Pos2::new(block.left(), top),
+                    Vec2::new(card_width(s), card_height(s)),
+                );
                 self.paint_card(ui, rect, entry, *alpha, t);
             }
             if self.edit_mode {
-                let resp = ui.interact(block.expand(6.0), egui::Id::unique("drag-block"), Sense::drag());
+                let resp = ui.interact(
+                    block.expand(6.0),
+                    egui::Id::unique("drag-block"),
+                    Sense::drag(),
+                );
                 ui.painter().rect_stroke(
                     block.expand(6.0),
                     CornerRadius::same(8),
@@ -412,7 +474,11 @@ impl App {
                     self.config.offset[0] += d.x;
                     self.config.offset[1] += d.y;
                 }
-                ctx.set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                ctx.set_cursor_icon(if resp.dragged() {
+                    egui::CursorIcon::Grabbing
+                } else {
+                    egui::CursorIcon::Grab
+                });
             }
         }
 
@@ -428,20 +494,21 @@ impl App {
     }
 
     fn edit_toolbar(&mut self, ctx: &egui::Context, screen: Rect) {
-        let mut done = ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
+        let mut done =
+            ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
         egui::Area::new(egui::Id::unique("edit-toolbar"))
             .fixed_pos(Pos2::new(screen.center().x - 210.0, screen.top() + 40.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::window(ui.style()).show(ui, |ui| {
                     ui.set_width(420.0);
-                    ui.heading("Editar posição");
-                    ui.label("Arraste o bloco para onde quiser. Enter ou Esc para concluir.");
+                    ui.heading(t().edit_title);
+                    ui.label(t().edit_hint);
                     ui.horizontal(|ui| {
-                        if ui.button("Concluir").clicked() {
+                        if ui.button(t().edit_done).clicked() {
                             done = true;
                         }
-                        if ui.button("Voltar ao centro da âncora").clicked() {
+                        if ui.button(t().edit_recenter).clicked() {
                             self.config.offset = [0.0, 0.0];
                         }
                     });
@@ -457,8 +524,9 @@ impl App {
             return;
         }
         let builder = egui::ViewportBuilder::default()
-            .with_title("League Voice Overlay: ajustes")
-            .with_inner_size([440.0, 560.0])
+            .with_title(t().settings_title)
+            .with_icon(app_icon())
+            .with_inner_size([460.0, 700.0])
             .with_resizable(false);
         let mut close = false;
         let mut start_edit = false;
@@ -469,92 +537,119 @@ impl App {
         let focus = std::mem::take(&mut self.settings_focus);
         let hotkey_ok = self.hotkey_ok;
 
-        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("settings"), builder, |ui, _| {
-            if focus {
-                ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
-            }
-            if ui.input(|i| i.viewport().close_requested()) {
-                close = true;
-            }
-            egui::Frame::central_panel(ui.style()).show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                let c = &mut self.config;
-                ui.heading("Status");
-                ui.label(match status {
-                    ClientStatus::Closed => "Aguardando o cliente do LoL.",
-                    ClientStatus::ClientOpen => "Cliente conectado. O overlay aparece quando a partida começar.",
-                    ClientStatus::InGame => "Em partida: overlay ativo.",
-                });
-                if status != ClientStatus::Closed && !voice_connected {
-                    ui.label("Conectando ao voice do cliente...");
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("settings"),
+            builder,
+            |ui, _| {
+                if focus {
+                    ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
                 }
-                if fullscreen {
-                    ui.colored_label(
-                        Color32::from_rgb(240, 170, 60),
-                        "O jogo está em Tela cheia. O overlay só aparece em Sem bordas ou Janela \
-                         (Configurações do jogo > Vídeo > Modo de janela).",
-                    );
+                if ui.input(|i| i.viewport().close_requested()) {
+                    close = true;
                 }
-                ui.separator();
-
-                ui.heading("Posição");
-                ui.horizontal(|ui| {
-                    ui.label("Lado:");
-                    ui.radio_value(&mut c.h_anchor, HAnchor::Left, "Esquerda");
-                    ui.radio_value(&mut c.h_anchor, HAnchor::Right, "Direita");
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Altura:");
-                    ui.radio_value(&mut c.v_anchor, VAnchor::Top, "Topo");
-                    ui.radio_value(&mut c.v_anchor, VAnchor::Center, "Centro");
-                    ui.radio_value(&mut c.v_anchor, VAnchor::Bottom, "Base");
-                });
-                ui.horizontal(|ui| {
-                    if ui.button("Arrastar na tela...").clicked() {
-                        start_edit = true;
+                egui::Frame::central_panel(ui.style()).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    let tx = t();
+                    let c = &mut self.config;
+                    ui.heading(tx.status);
+                    ui.label(match status {
+                        ClientStatus::Closed => tx.st_closed,
+                        ClientStatus::ClientOpen => tx.st_client,
+                        ClientStatus::InGame => tx.st_game,
+                    });
+                    if status != ClientStatus::Closed && !voice_connected {
+                        ui.label(tx.st_voice_connecting);
                     }
-                    if ui.button("Zerar deslocamento").clicked() {
-                        c.offset = [0.0, 0.0];
+                    if fullscreen {
+                        ui.colored_label(Color32::from_rgb(240, 170, 60), tx.fullscreen_warn);
                     }
-                });
-                ui.label(if hotkey_ok {
-                    "Atalho para arrastar durante o jogo: Ctrl+Shift+O"
-                } else {
-                    "Atalho Ctrl+Shift+O indisponível (outro programa já usa)."
-                });
-                ui.separator();
+                    ui.separator();
 
-                ui.heading("Aparência");
-                ui.add(egui::Slider::new(&mut c.scale, 0.6..=2.0).text("Tamanho"));
-                ui.add(egui::Slider::new(&mut c.opacity, 0.2..=1.0).text("Opacidade"));
-                let mut hold = c.hold_ms as f32 / 1000.0;
-                if ui.add(egui::Slider::new(&mut hold, 0.3..=5.0).text("Segundos após parar de falar")).changed() {
-                    c.hold_ms = (hold * 1000.0) as u64;
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Nome:");
-                    ui.radio_value(&mut c.name_mode, NameMode::Nick, "Nick (campeão se oculto)");
-                    ui.radio_value(&mut c.name_mode, NameMode::Champion, "Campeão");
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Mostrar:");
-                    ui.radio_value(&mut c.display_mode, DisplayMode::SpeakingOnly, "Só quem fala");
-                    ui.radio_value(&mut c.display_mode, DisplayMode::AllAllies, "Todos os aliados");
-                });
-                ui.checkbox(&mut c.show_self, "Mostrar também quando eu falo");
-                ui.separator();
+                    ui.heading(tx.position);
+                    ui.horizontal(|ui| {
+                        ui.label(tx.side);
+                        ui.radio_value(&mut c.h_anchor, HAnchor::Left, tx.left);
+                        ui.radio_value(&mut c.h_anchor, HAnchor::Right, tx.right);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tx.height);
+                        ui.radio_value(&mut c.v_anchor, VAnchor::Top, tx.top);
+                        ui.radio_value(&mut c.v_anchor, VAnchor::Center, tx.center);
+                        ui.radio_value(&mut c.v_anchor, VAnchor::Bottom, tx.bottom);
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button(tx.drag).clicked() {
+                            start_edit = true;
+                        }
+                        if ui.button(tx.reset_offset).clicked() {
+                            c.offset = [0.0, 0.0];
+                        }
+                    });
+                    ui.label(if hotkey_ok {
+                        tx.hotkey_ok
+                    } else {
+                        tx.hotkey_fail
+                    });
+                    ui.separator();
 
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.test_mode, "Testar overlay (dados simulados)");
+                    ui.heading(tx.appearance);
+                    ui.add(egui::Slider::new(&mut c.scale, 0.6..=2.0).text(tx.size));
+                    ui.add(egui::Slider::new(&mut c.opacity, 0.2..=1.0).text(tx.opacity));
+                    let mut hold = c.hold_ms as f32 / 1000.0;
+                    if ui
+                        .add(egui::Slider::new(&mut hold, 0.3..=5.0).text(tx.hold))
+                        .changed()
+                    {
+                        c.hold_ms = (hold * 1000.0) as u64;
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(tx.name);
+                        ui.radio_value(&mut c.name_mode, NameMode::Nick, tx.name_nick);
+                        ui.radio_value(&mut c.name_mode, NameMode::Champion, tx.name_champ);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tx.show);
+                        ui.radio_value(
+                            &mut c.display_mode,
+                            DisplayMode::SpeakingOnly,
+                            tx.show_speaking,
+                        );
+                        ui.radio_value(&mut c.display_mode, DisplayMode::AllAllies, tx.show_all);
+                    });
+                    ui.checkbox(&mut c.show_self, tx.show_self);
+                    ui.horizontal(|ui| {
+                        ui.label(tx.language);
+                        ui.radio_value(&mut c.language, Language::Auto, tx.lang_auto);
+                        ui.radio_value(&mut c.language, Language::English, "English");
+                        ui.radio_value(&mut c.language, Language::Portuguese, "Português");
+                    });
+                    ui.separator();
+
+                    ui.checkbox(&mut self.test_mode, tx.test_mode);
+                    if ui.button(tx.restore_defaults).clicked() {
+                        *c = Config {
+                            first_run_done: true,
+                            ..Config::default()
+                        };
+                    }
+                    ui.separator();
+
+                    ui.heading(tx.about);
+                    ui.label(format!(
+                        "League Voice Overlay v{}",
+                        env!("CARGO_PKG_VERSION")
+                    ));
+                    ui.hyperlink_to(tx.project_page, i18n::REPO_URL);
+                    ui.add_space(4.0);
+                    ui.small(i18n::LEGAL);
                 });
-                if ui.button("Restaurar padrões").clicked() {
-                    *c = Config { first_run_done: true, ..Config::default() };
-                }
-            });
-        });
+            },
+        );
 
         if serde_json::to_string(&self.config).unwrap_or_default() != before {
             self.config.save();
+            i18n::set_language(self.config.language);
+            self.tray.refresh_texts();
         }
         if start_edit {
             self.set_edit_mode(ctx, true);
@@ -586,7 +681,7 @@ impl eframe::App for App {
         self.tray.set_status(status, self.test_mode);
         if status == ClientStatus::InGame && fullscreen && !self.fullscreen_warned {
             self.fullscreen_warned = true;
-            notify("O jogo está em Tela cheia e o overlay não aparece por cima. Mude para Sem bordas em Vídeo > Modo de janela.");
+            notify(t().fullscreen_notify);
         } else if status != ClientStatus::InGame {
             self.fullscreen_warned = false;
         }
@@ -607,7 +702,12 @@ fn gap(s: f32) -> f32 {
 }
 
 fn truncate_to_width(ui: &egui::Ui, text: &str, font: &FontId, max_w: f32) -> String {
-    let width = |t: &str| ui.painter().layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x;
+    let width = |t: &str| {
+        ui.painter()
+            .layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+    };
     if width(text) <= max_w {
         return text.to_string();
     }
@@ -620,6 +720,23 @@ fn truncate_to_width(ui: &egui::Ui, text: &str, font: &FontId, max_w: f32) -> St
         }
     }
     String::new()
+}
+
+/// Ícone da janela de ajustes (o mesmo do .exe).
+fn app_icon() -> Arc<egui::IconData> {
+    static ICON: std::sync::OnceLock<Arc<egui::IconData>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        let img = image::load_from_memory(include_bytes!("../assets/icon.png"))
+            .expect("ícone embutido")
+            .resize(64, 64, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        Arc::new(egui::IconData {
+            width: img.width(),
+            height: img.height(),
+            rgba: img.into_raw(),
+        })
+    })
+    .clone()
 }
 
 fn notify(body: &str) {
@@ -636,7 +753,7 @@ fn test_entries(t: f64, all_speaking: bool) -> Vec<Entry> {
         ("Demacia Forever", "Garen", "Garen", false),
         ("pew pew", "Jinx", "Jinx", true),
         ("태양의소녀", "Leona", "Leona", false), // testa fonte coreana
-        ("", "Lee Sin", "LeeSin", false), // nick oculto: mostra o campeão
+        ("", "Lee Sin", "LeeSin", false),        // nick oculto: mostra o campeão
     ];
     fake.iter()
         .enumerate()
@@ -647,7 +764,11 @@ fn test_entries(t: f64, all_speaking: bool) -> Vec<Entry> {
             Entry {
                 key: format!("test:{i}"),
                 player: Player {
-                    riot_id: if nick.is_empty() { String::new() } else { format!("{nick}#BR1") },
+                    riot_id: if nick.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{nick}#BR1")
+                    },
                     game_name: nick.to_string(),
                     champion_name: champ.to_string(),
                     champion_key: key.to_string(),

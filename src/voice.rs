@@ -7,7 +7,8 @@
 //!
 //! Para relacionar `puuid` → campeão usamos `/lol-gameflow/v1/session`
 //! (`gameData.teamOne/teamTwo[].puuid/championId`), que funciona mesmo com
-//! nomes ocultos; o Riot ID vem de `/lol-summoner/v2/summoners/puuid/{puuid}`.
+//! nomes ocultos. De propósito NÃO buscamos o Riot ID pelo puuid: a política
+//! da Riot proíbe revelar nomes que o jogo esconde.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::game::GameState;
-use crate::lcu::{self, Credentials};
+use crate::lcu;
 
 const SESSION: &str = "/lol-team-voice/v1/session";
 const GAMEFLOW: &str = "/lol-gameflow/v1/session";
@@ -32,8 +33,6 @@ pub struct Participant {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RosterEntry {
     pub champion_id: i64,
-    /// "Nome#TAG", se o cliente informar.
-    pub riot_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -69,32 +68,12 @@ fn parse_roster(gameflow: &Value) -> HashMap<String, RosterEntry> {
                     puuid.to_string(),
                     RosterEntry {
                         champion_id: p["championId"].as_i64().unwrap_or(0),
-                        riot_id: None,
                     },
                 );
             }
         }
     }
     out
-}
-
-fn fill_riot_ids(creds: &Credentials, roster: &mut HashMap<String, RosterEntry>, known: &mut HashMap<String, Option<String>>) {
-    for (puuid, entry) in roster.iter_mut() {
-        let id = known
-            .entry(puuid.clone())
-            .or_insert_with(|| {
-                creds
-                    .get(&format!("/lol-summoner/v2/summoners/puuid/{puuid}"))
-                    .ok()
-                    .and_then(|v| {
-                        let name = v["gameName"].as_str().filter(|s| !s.is_empty())?;
-                        let tag = v["tagLine"].as_str().unwrap_or("");
-                        Some(format!("{name}#{tag}"))
-                    })
-            })
-            .clone();
-        entry.riot_id = id;
-    }
 }
 
 /// Inicia a thread que acompanha o voice. Usa as credenciais do LCU que o
@@ -106,7 +85,6 @@ pub fn spawn_watcher(
 ) {
     thread::spawn(move || {
         let topics = [lcu::topic_for(SESSION), lcu::topic_for(GAMEFLOW)];
-        let mut names: HashMap<String, Option<String>> = HashMap::new();
         loop {
             let creds = game.lock().unwrap().lcu.clone();
             let Some(creds) = creds else {
@@ -124,36 +102,64 @@ pub fn spawn_watcher(
 
             // Estado inicial (o WebSocket só manda mudanças).
             {
-                let mut roster = creds.get(GAMEFLOW).map(|v| parse_roster(&v)).unwrap_or_default();
-                fill_riot_ids(&creds, &mut roster, &mut names);
-                let participants = creds.get(SESSION).map(|v| parse_participants(&v)).unwrap_or_default();
+                let roster = creds
+                    .get(GAMEFLOW)
+                    .map(|v| parse_roster(&v))
+                    .unwrap_or_default();
+                let participants = creds
+                    .get(SESSION)
+                    .map(|v| parse_participants(&v))
+                    .unwrap_or_default();
                 #[cfg(debug_assertions)]
-                eprintln!("[voice] conectado; roster={:?} participantes={}", roster, participants.len());
-                *state.lock().unwrap() = VoiceState { connected: true, participants, roster };
+                eprintln!(
+                    "[voice] conectado; roster={:?} participantes={}",
+                    roster,
+                    participants.len()
+                );
+                *state.lock().unwrap() = VoiceState {
+                    connected: true,
+                    participants,
+                    roster,
+                };
                 on_change();
             }
 
             while let Ok(msg) = ws.read() {
                 let Ok(text) = msg.to_text() else { continue };
-                let Some(ev) = lcu::parse_event(text) else { continue };
+                let Some(ev) = lcu::parse_event(text) else {
+                    continue;
+                };
                 let deleted = ev.event_type == "Delete";
                 match ev.uri.as_str() {
                     SESSION => {
-                        let participants = if deleted { vec![] } else { parse_participants(&ev.data) };
+                        let participants = if deleted {
+                            vec![]
+                        } else {
+                            parse_participants(&ev.data)
+                        };
                         let mut s = state.lock().unwrap();
                         if s.participants != participants {
                             #[cfg(debug_assertions)]
-                            eprintln!("[voice] {:?}", participants.iter().map(|p| (&p.puuid[..8.min(p.puuid.len())], p.speaking)).collect::<Vec<_>>());
+                            eprintln!(
+                                "[voice] {:?}",
+                                participants
+                                    .iter()
+                                    .map(|p| (&p.puuid[..8.min(p.puuid.len())], p.speaking))
+                                    .collect::<Vec<_>>()
+                            );
                             s.participants = participants;
                             drop(s);
                             on_change();
                         }
                     }
                     GAMEFLOW => {
-                        let mut roster = if deleted { HashMap::new() } else { parse_roster(&ev.data) };
-                        let changed = state.lock().unwrap().roster.keys().ne(roster.keys());
+                        let roster = if deleted {
+                            HashMap::new()
+                        } else {
+                            parse_roster(&ev.data)
+                        };
+                        let changed = state.lock().unwrap().roster != roster;
                         if changed {
-                            fill_riot_ids(&creds, &mut roster, &mut names);
                             state.lock().unwrap().roster = roster;
                             on_change();
                         }
@@ -181,7 +187,14 @@ mod tests {
             "participants":[{"energy":26,"id":"6f6d","isMuted":false,"isSpeaking":true,
             "puuid":"5e33","volume":50}],"status":"active","volume":50});
         let p = parse_participants(&v);
-        assert_eq!(p, vec![Participant { puuid: "5e33".into(), speaking: true, muted: false }]);
+        assert_eq!(
+            p,
+            vec![Participant {
+                puuid: "5e33".into(),
+                speaking: true,
+                muted: false
+            }]
+        );
     }
 
     #[test]

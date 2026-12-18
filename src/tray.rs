@@ -4,6 +4,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::game::ClientStatus;
+use crate::i18n::t;
 
 pub enum TrayAction {
     Settings,
@@ -43,7 +44,11 @@ fn make_icon(rgb: [u8; 3]) -> Icon {
                 || ((fx - c).powi(2) + (fy - 18.0).powi(2)).sqrt() <= 4.0;
             let stem = (fx - c).abs() <= 1.0 && (22.0..=25.0).contains(&fy);
             let base = (fx - c).abs() <= 5.0 && (25.0..=26.5).contains(&fy);
-            let color = if capsule || stem || base { [255, 255, 255] } else { rgb };
+            let color = if capsule || stem || base {
+                [255, 255, 255]
+            } else {
+                rgb
+            };
             px[i..i + 4].copy_from_slice(&[color[0], color[1], color[2], alpha]);
         }
     }
@@ -51,23 +56,25 @@ fn make_icon(rgb: [u8; 3]) -> Icon {
 }
 
 fn status_look(status: ClientStatus, test: bool) -> ([u8; 3], &'static str) {
+    let tx = t();
     if test {
-        return ([200, 140, 30], "League Voice Overlay: modo de teste");
+        return ([200, 140, 30], tx.tip_test);
     }
     match status {
-        ClientStatus::Closed => ([110, 110, 110], "League Voice Overlay: aguardando o cliente do LoL"),
-        ClientStatus::ClientOpen => ([40, 110, 210], "League Voice Overlay: cliente conectado"),
-        ClientStatus::InGame => ([40, 170, 80], "League Voice Overlay: em partida, overlay ativo"),
+        ClientStatus::Closed => ([110, 110, 110], tx.tip_closed),
+        ClientStatus::ClientOpen => ([40, 110, 210], tx.tip_client),
+        ClientStatus::InGame => ([40, 170, 80], tx.tip_game),
     }
 }
 
 impl Tray {
     pub fn new(autostart_on: bool) -> Self {
-        let settings = MenuItem::new("Ajustes", true, None);
-        let edit = MenuItem::new("Editar posição (Ctrl+Shift+O)", true, None);
-        let test = CheckMenuItem::new("Testar overlay", true, false, None);
-        let autostart = CheckMenuItem::new("Iniciar com o Windows", true, autostart_on, None);
-        let quit = MenuItem::new("Sair", true, None);
+        let tx = t();
+        let settings = MenuItem::new(tx.tray_settings, true, None);
+        let edit = MenuItem::new(tx.tray_edit, true, None);
+        let test = CheckMenuItem::new(tx.tray_test, true, false, None);
+        let autostart = CheckMenuItem::new(tx.tray_autostart, true, autostart_on, None);
+        let quit = MenuItem::new(tx.tray_quit, true, None);
         let menu = Menu::new();
         for item in [&settings as &dyn tray_icon::menu::IsMenuItem, &edit, &test] {
             menu.append(item).expect("menu");
@@ -84,7 +91,15 @@ impl Tray {
             .with_icon(make_icon(rgb))
             .build()
             .expect("ícone da bandeja");
-        Self { icon, settings, edit, test, autostart, quit, shown: None }
+        Self {
+            icon,
+            settings,
+            edit,
+            test,
+            autostart,
+            quit,
+            shown: None,
+        }
     }
 
     pub fn set_status(&mut self, status: ClientStatus, test: bool) {
@@ -113,6 +128,17 @@ impl Tray {
         } else {
             None
         }
+    }
+
+    /// Reaplica os textos depois de trocar o idioma.
+    pub fn refresh_texts(&mut self) {
+        let tx = t();
+        self.settings.set_text(tx.tray_settings);
+        self.edit.set_text(tx.tray_edit);
+        self.test.set_text(tx.tray_test);
+        self.autostart.set_text(tx.tray_autostart);
+        self.quit.set_text(tx.tray_quit);
+        self.shown = None; // força atualizar a dica do ícone
     }
 
     pub fn set_autostart_checked(&self, on: bool) {
