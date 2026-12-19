@@ -48,6 +48,8 @@ pub struct Config {
     pub hold_ms: u64,
     pub language: Language,
     pub first_run_done: bool,
+    /// Última versão nova já avisada por notificação (avisa uma vez por versão).
+    pub update_notified: String,
 }
 
 impl Default for Config {
@@ -64,6 +66,7 @@ impl Default for Config {
             hold_ms: 1500,
             language: Language::Auto,
             first_run_done: false,
+            update_notified: String::new(),
         }
     }
 }

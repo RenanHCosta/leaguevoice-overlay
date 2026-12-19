@@ -1,6 +1,6 @@
 [package]
 name = "leaguevoice-overlay"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Shows who is talking in League of Legends Team Voice: champion icon + Riot ID, in a click-through overlay."
 license = "MIT"

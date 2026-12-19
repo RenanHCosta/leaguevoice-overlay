@@ -14,6 +14,7 @@ use crate::game::{ClientStatus, GameState, Player};
 use crate::i18n::{self, Language, t};
 use crate::icons::Icons;
 use crate::tray::{Tray, TrayAction};
+use crate::update;
 use crate::voice::VoiceState;
 use crate::win::{self, Hwnd};
 
@@ -66,6 +67,8 @@ pub struct App {
     fullscreen_warned: bool,
     fitted_for: Option<Vec2>,
     started: Instant,
+    /// Versão nova encontrada pelo verificador de atualização.
+    update: update::Shared,
 }
 
 impl App {
@@ -77,6 +80,7 @@ impl App {
         events: Receiver<UiEvent>,
         hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
         hotkey_ok: bool,
+        update: update::Shared,
     ) -> Self {
         let mut config = Config::load();
         let autostart_on = autostart::is_enabled();
@@ -106,6 +110,7 @@ impl App {
             fullscreen_warned: false,
             fitted_for: None,
             started: Instant::now(),
+            update,
         }
     }
 
@@ -133,6 +138,7 @@ impl App {
                     }
                     self.tray.set_autostart_checked(self.autostart_on);
                 }
+                Some(TrayAction::Update) => update::open_download_page(),
                 Some(TrayAction::Quit) => ctx.send_viewport_cmd(ViewportCommand::Close),
                 None => {}
             }
@@ -639,6 +645,12 @@ impl App {
                         "League Voice Overlay v{}",
                         env!("CARGO_PKG_VERSION")
                     ));
+                    if let Some(v) = self.update.lock().unwrap().clone() {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(GREEN, tx.update_available.replace("{v}", &v));
+                            ui.hyperlink_to(tx.update_download, update::download_url());
+                        });
+                    }
                     ui.hyperlink_to(tx.project_page, i18n::REPO_URL);
                     ui.add_space(4.0);
                     ui.small(i18n::LEGAL);
@@ -686,8 +698,24 @@ impl eframe::App for App {
             self.fullscreen_warned = false;
         }
 
+        self.check_update();
         self.overlay_ui(ui);
         self.settings_window(&ctx);
+    }
+}
+
+impl App {
+    /// Mostra a versão nova no menu e notifica uma vez por versão.
+    fn check_update(&mut self) {
+        let Some(v) = self.update.lock().unwrap().clone() else {
+            return;
+        };
+        self.tray.show_update(&v);
+        if self.config.update_notified != v {
+            notify(&t().update_notify.replace("{v}", &v));
+            self.config.update_notified = v;
+            self.config.save();
+        }
     }
 }
 

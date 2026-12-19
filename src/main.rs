@@ -8,6 +8,7 @@ mod game;
 mod i18n;
 mod icons;
 mod tray;
+mod update;
 mod voice;
 mod win;
 
@@ -100,6 +101,11 @@ fn main() -> eframe::Result {
                 let ctx = ctx.clone();
                 game::spawn_watcher(game.clone(), move || ctx.request_repaint());
             }
+            let update_found = update::Shared::default();
+            {
+                let ctx = ctx.clone();
+                update::spawn_checker(update_found.clone(), move || ctx.request_repaint());
+            }
             {
                 let ctx = ctx.clone();
                 voice::spawn_watcher(game.clone(), voice_state.clone(), move || {
@@ -115,6 +121,7 @@ fn main() -> eframe::Result {
                 rx,
                 hotkeys,
                 hotkey_ok,
+                update_found,
             )))
         }),
     )

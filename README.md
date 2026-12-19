@@ -44,7 +44,7 @@ The tray icon color tells you the status: gray = waiting for the League client, 
 - It only **reads** the League client's local API (the same one the client itself uses) and the official Live Client Data API.
 - It does **not** read game memory, inject anything into the game, simulate input or modify game files.
 - It never looks up anyone's name on its own: names come only from the game's own match data, and champion names are shown when a name is missing. You can also switch to champion names only.
-- The only internet access is downloading champion icons from Riot's Data Dragon CDN. No telemetry, no accounts.
+- Internet access is limited to downloading champion icons from Riot's Data Dragon CDN and checking GitHub for a new release (at startup and every 6 hours; it only reads the latest version number and never downloads or installs anything by itself). No telemetry, no accounts.
 - The source is all here, and every release is built by GitHub Actions from this repository. `SHA256SUMS.txt` is attached to each release.
 
 As with any third-party app, use it at your own risk.
@@ -73,6 +73,7 @@ How it works:
 - **Download:** baixe o instalador ou a versão portátil em [Releases](https://github.com/RenanHCosta/leaguevoice-overlay/releases/latest).
 - **Uso:** deixe o jogo em **Sem bordas** ou **Janela**, abra o app e use o ícone na bandeja (perto do relógio). O botão direito abre Ajustes, Editar posição (**Ctrl+Shift+O**), Testar overlay, Iniciar com o Windows e Sair. A interface muda para português sozinha se o Windows estiver em português.
 - **Segurança:** só lê a API local do cliente. Não lê a memória do jogo, não injeta nada e não simula teclas. Nunca busca o nome de ninguém por conta própria, e mostra o campeão quando o nome não aparece.
+- **Atualizações:** o app verifica no GitHub se há versão nova (ao abrir e a cada 6 horas) e avisa na bandeja. Ele não baixa nem instala nada sozinho.
 - **Aviso do SmartScreen:** acontece porque o app ainda não tem assinatura digital. Clique em **Mais informações → Executar assim mesmo**.
 
 ## License

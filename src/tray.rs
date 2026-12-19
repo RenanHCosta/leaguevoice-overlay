@@ -11,11 +11,16 @@ pub enum TrayAction {
     EditPosition,
     TestOverlay,
     Autostart(bool),
+    Update,
     Quit,
 }
 
 pub struct Tray {
     icon: TrayIcon,
+    menu: Menu,
+    update: MenuItem,
+    /// Versão nova já mostrada no menu.
+    update_shown: Option<String>,
     settings: MenuItem,
     edit: MenuItem,
     test: CheckMenuItem,
@@ -86,13 +91,16 @@ impl Tray {
 
         let (rgb, tip) = status_look(ClientStatus::Closed, false);
         let icon = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_tooltip(tip)
             .with_icon(make_icon(rgb))
             .build()
             .expect("ícone da bandeja");
         Self {
             icon,
+            menu,
+            update: MenuItem::new("", true, None),
+            update_shown: None,
             settings,
             edit,
             test,
@@ -123,6 +131,8 @@ impl Tray {
             Some(TrayAction::TestOverlay)
         } else if id == self.autostart.id() {
             Some(TrayAction::Autostart(self.autostart.is_checked()))
+        } else if id == self.update.id() {
+            Some(TrayAction::Update)
         } else if id == self.quit.id() {
             Some(TrayAction::Quit)
         } else {
@@ -138,7 +148,25 @@ impl Tray {
         self.test.set_text(tx.tray_test);
         self.autostart.set_text(tx.tray_autostart);
         self.quit.set_text(tx.tray_quit);
+        if let Some(v) = &self.update_shown {
+            self.update.set_text(tx.update_tray.replace("{v}", v));
+        }
         self.shown = None; // força atualizar a dica do ícone
+    }
+
+    /// Põe "Baixar atualização (vX)" no topo do menu.
+    pub fn show_update(&mut self, version: &str) {
+        if self.update_shown.as_deref() == Some(version) {
+            return;
+        }
+        self.update
+            .set_text(t().update_tray.replace("{v}", version));
+        if self.update_shown.is_none() {
+            let _ = self
+                .menu
+                .insert_items(&[&self.update, &PredefinedMenuItem::separator()], 0);
+        }
+        self.update_shown = Some(version.to_string());
     }
 
     pub fn set_autostart_checked(&self, on: bool) {

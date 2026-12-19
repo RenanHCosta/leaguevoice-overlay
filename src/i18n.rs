@@ -71,6 +71,11 @@ pub struct Texts {
     pub lang_auto: &'static str,
     pub about: &'static str,
     pub project_page: &'static str,
+    /// Os textos de atualização usam "{v}" no lugar da versão.
+    pub update_tray: &'static str,
+    pub update_notify: &'static str,
+    pub update_available: &'static str,
+    pub update_download: &'static str,
 }
 
 /// Aviso legal exigido pela política de desenvolvedores da Riot (igual em todos os idiomas).
@@ -137,6 +142,10 @@ static EN: Texts = Texts {
     lang_auto: "Automatic",
     about: "About",
     project_page: "Project page",
+    update_tray: "Download update (v{v})",
+    update_notify: "Version {v} is available. Right-click the tray icon and choose \"Download update\".",
+    update_available: "New version available: v{v}",
+    update_download: "Download",
 };
 
 static PT: Texts = Texts {
@@ -196,6 +205,10 @@ static PT: Texts = Texts {
     lang_auto: "Automático",
     about: "Sobre",
     project_page: "Página do projeto",
+    update_tray: "Baixar atualização (v{v})",
+    update_notify: "A versão {v} está disponível. Clique com o botão direito no ícone da bandeja e escolha \"Baixar atualização\".",
+    update_available: "Nova versão disponível: v{v}",
+    update_download: "Baixar",
 };
 
 /// 0 = inglês, 1 = português.
