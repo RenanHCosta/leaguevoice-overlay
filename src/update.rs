@@ -12,6 +12,8 @@ use crate::i18n::REPO_URL;
 const API_URL: &str =
     "https://api.github.com/repos/RenanHCosta/leaguevoice-overlay/releases/latest";
 const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// Nova tentativa mais cedo quando a consulta falha (sem internet, GitHub fora etc.).
+const RETRY: Duration = Duration::from_secs(30 * 60);
 const FIRST_DELAY: Duration = Duration::from_secs(10);
 
 /// Versão mais nova encontrada (ex.: "0.2.0"), se houver.
@@ -27,14 +29,19 @@ pub fn spawn_checker(found: Shared, on_found: impl Fn() + Send + 'static) {
         std::thread::sleep(FIRST_DELAY);
         let current = parse_version(env!("CARGO_PKG_VERSION")).unwrap_or_default();
         loop {
-            if let Some(latest) = fetch_latest() {
-                if parse_version(&latest).is_some_and(|v| v > current) {
-                    let mut f = found.lock().unwrap();
-                    if f.as_deref() != Some(latest.as_str()) {
-                        *f = Some(latest);
-                        drop(f);
-                        on_found();
-                    }
+            let latest = fetch_latest();
+            #[cfg(debug_assertions)]
+            eprintln!("[update] atual {current:?}, github {latest:?}");
+            let Some(latest) = latest else {
+                std::thread::sleep(RETRY);
+                continue;
+            };
+            if parse_version(&latest).is_some_and(|v| v > current) {
+                let mut f = found.lock().unwrap();
+                if f.as_deref() != Some(latest.as_str()) {
+                    *f = Some(latest);
+                    drop(f);
+                    on_found();
                 }
             }
             std::thread::sleep(INTERVAL);
@@ -42,14 +49,46 @@ pub fn spawn_checker(found: Shared, on_found: impl Fn() + Send + 'static) {
     });
 }
 
-/// Tag da última release, sem o "v" (ex.: "0.2.0").
+/// Versão da última release, sem o "v" (ex.: "0.2.0").
 fn fetch_latest() -> Option<String> {
-    let client = reqwest::blocking::Client::builder()
+    from_redirect().or_else(from_api)
+}
+
+fn client(redirects: bool) -> Option<reqwest::blocking::Client> {
+    let policy = if redirects {
+        reqwest::redirect::Policy::default()
+    } else {
+        reqwest::redirect::Policy::none()
+    };
+    reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
         .user_agent(concat!("leaguevoice-overlay/", env!("CARGO_PKG_VERSION")))
+        .redirect(policy)
         .build()
+        .ok()
+}
+
+/// `github.com/.../releases/latest` redireciona para `.../releases/tag/vX.Y.Z`.
+/// Não tem o limite de 60 consultas por hora por IP da API (que estoura fácil
+/// atrás de CGNAT, comum em operadoras brasileiras).
+fn from_redirect() -> Option<String> {
+    let resp = client(false)?.head(download_url()).send().ok()?;
+    let location = resp
+        .headers()
+        .get(reqwest::header::LOCATION)?
+        .to_str()
         .ok()?;
-    let resp = client
+    tag_from_location(location)
+}
+
+fn tag_from_location(location: &str) -> Option<String> {
+    let tag = location.rsplit_once("/releases/tag/")?.1;
+    clean_tag(tag)
+}
+
+/// Reserva, caso o GitHub mude o redirecionamento.
+fn from_api() -> Option<String> {
+    let resp = client(true)?
         .get(API_URL)
         .header("Accept", "application/vnd.github+json")
         .send()
@@ -58,7 +97,11 @@ fn fetch_latest() -> Option<String> {
         return None;
     }
     let json: serde_json::Value = resp.json().ok()?;
-    let tag = json.get("tag_name")?.as_str()?;
+    clean_tag(json.get("tag_name")?.as_str()?)
+}
+
+/// "v0.2.0" → "0.2.0", recusando o que não for versão.
+fn clean_tag(tag: &str) -> Option<String> {
     let v = tag.trim().trim_start_matches(['v', 'V']);
     parse_version(v)?;
     Some(v.to_string())
@@ -86,7 +129,7 @@ pub fn open_download_page() {
 
 #[cfg(test)]
 mod tests {
-    use super::{fetch_latest, parse_version};
+    use super::{fetch_latest, from_redirect, parse_version, tag_from_location};
 
     /// Consulta o GitHub de verdade: `cargo test -- --ignored`.
     #[test]
@@ -95,6 +138,19 @@ mod tests {
         let v = fetch_latest().expect("release no GitHub");
         assert!(parse_version(&v).is_some(), "{v}");
         println!("última release: {v}");
+        assert_eq!(from_redirect().as_deref(), Some(v.as_str()));
+    }
+
+    #[test]
+    fn reads_tag_from_redirect() {
+        let base = "https://github.com/RenanHCosta/leaguevoice-overlay/releases";
+        assert_eq!(
+            tag_from_location(&format!("{base}/tag/v0.2.0")).as_deref(),
+            Some("0.2.0")
+        );
+        // Sem release publicada o GitHub manda para a lista de releases.
+        assert_eq!(tag_from_location(base), None);
+        assert_eq!(tag_from_location(&format!("{base}/tag/latest")), None);
     }
 
     #[test]
