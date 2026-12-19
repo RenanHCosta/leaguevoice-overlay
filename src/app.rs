@@ -22,6 +22,15 @@ use crate::win::{self, Hwnd};
 const MARGIN: f32 = 16.0;
 /// Distância da borda lateral: livra o botão que o jogo põe na borda esquerda.
 const SIDE_MARGIN: f32 = 44.0;
+/// Alfa do fundo. 0 = transparente; `LVO_OPAQUE_BG=1` simula um driver que
+/// ignora o alfa (para testar a cor-chave).
+static CLEAR_ALPHA_ENV: std::sync::LazyLock<f32> = std::sync::LazyLock::new(|| {
+    if std::env::var_os("LVO_OPAQUE_BG").is_some() {
+        1.0
+    } else {
+        0.0
+    }
+});
 const GREEN: Color32 = Color32::from_rgb(70, 210, 120);
 
 /// Uma linha do overlay.
@@ -674,7 +683,8 @@ impl App {
 
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0]
+        let [r, g, b] = win::KEY_RGB.map(|c| c as f32 / 255.0);
+        [r, g, b, *CLEAR_ALPHA_ENV]
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

@@ -4,12 +4,21 @@
 //! SetLayeredWindowAttributes, e com o renderizador OpenGL a janela fica
 //! invisível. Aqui ligamos os estilos e definimos a opacidade da camada, o que
 //! mantém a transparência por pixel e deixa os cliques passarem.
+//!
+//! Alguns drivers descartam o alfa do OpenGL em janelas em camadas, e o fundo
+//! aparece preto cobrindo o monitor. Por isso o fundo também é pintado com uma
+//! cor-chave (`KEY_RGB`) que o Windows apaga, com ou sem alfa.
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+    GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, LWA_COLORKEY, SetLayeredWindowAttributes,
+    SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
 };
+
+/// Cor do fundo que o Windows torna transparente. Quase preta: onde o alfa
+/// funciona, o resto da cor some (alfa 0); onde não funciona, a chave apaga.
+pub const KEY_RGB: [u8; 3] = [1, 0, 1];
+const KEY_COLORREF: u32 = KEY_RGB[0] as u32 | (KEY_RGB[1] as u32) << 8 | (KEY_RGB[2] as u32) << 16;
 
 #[derive(Clone, Copy)]
 pub struct Hwnd(pub isize);
@@ -36,7 +45,7 @@ pub fn set_click_through(hwnd: Hwnd, on: bool) {
         }
         if new != ex {
             SetWindowLongPtrW(h, GWL_EXSTYLE, new);
-            SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
+            SetLayeredWindowAttributes(h, KEY_COLORREF, 255, LWA_ALPHA | LWA_COLORKEY);
         }
     }
 }
